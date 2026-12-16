@@ -219,13 +219,18 @@ function startNet(){
  if(net==="off")return;
  listen(topic(st.code,"up"),"",m=>{
   if(!m||!NAMES.includes(m.name))return;const u=String(m.uid).slice(0,12);players.set(u,m.name);
-  if(m.t==="vote"&&m.k===i&&S[i].a&&stage===0&&NAMES.includes(m.v))(VOTES[i]=VOTES[i]||{})[u]=m.v;
+  if(m.t==="vote"&&m.k===i&&S[i].a&&stage===0&&NAMES.includes(m.v)){(VOTES[i]=VOTES[i]||{})[u]=m.v;liveUpd();autoNext()}
   liveUpd();
  },()=>{if(net!=="on"){net="on";if(S[i].dyn==="join")show();publishState()}},es=>{if(es.readyState===2){net="err";if(S[i].dyn==="join")show()}});
 }
+/* L'Arnau presenta: no cal que voti. Quan han votat tots els altres connectats, passa sol */
+const HOST="Arnau",voters=()=>[...players.entries()].filter(([u,n])=>n!==HOST).map(([u])=>u);
+let autoT=null;
+function autoNext(){const v=voters(),done=VOTES[i]||{};if(!v.length||!v.every(u=>u in done))return;
+ clearTimeout(autoT);const k=i;autoT=setTimeout(()=>{if(i===k&&stage===0)next()},1500)}
 function liveUpd(){const el=document.getElementById("live");if(!el)return;
  if(S[i].dyn==="join")el.innerHTML=[...players.values()].map(n=>`<span class="pill">${esc(n)}</span>`).join("")||"Esperant…";
- else el.textContent=`Vots: ${Object.keys(VOTES[i]||{}).length} de ${players.size}`}
+ else{const v=voters(),d=VOTES[i]||{};el.textContent=`Vots: ${v.filter(u=>u in d).length} de ${v.length}`}}
 function dynHtml(sl){
  if(sl.dyn==="join"){
   if(net==="off"||net==="err")return`<div class="k">Abans de començar</div><h1 class="pop">Preparats per votar?</h1><p class="p up">${ONLINE?"No s'ha pogut connectar. Les preguntes es contestaran en veu alta.":"Per votar amb el mòbil, obre el Wrapped des de la seva adreça d'internet. Ara, les preguntes es contestaran en veu alta."}</p>`;
