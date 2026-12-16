@@ -85,7 +85,6 @@ h2{font-size:clamp(28px,4.4vw,60px)}
 <div id="hint">Toca o prem → per avançar</div>
 <div class="zone" id="zl" aria-label="Anterior"></div><div class="zone" id="zr" aria-label="Següent"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 {
 /* Dades calculades de l'export del xat "Nucli dur" (1 gen – 15 des 2026) */
@@ -160,13 +159,19 @@ const S=[
  ...CARDS.map(c=>({h:`<div class="card pop"><div class="k" style="margin:0">Wrapped 2026</div><h2>${c.n}</h2><div class="arch">${c.a}</div><dl><div><dt>Missatges</dt><dd>${c.m.toLocaleString("ca")}</dd></div><div><dt>Del total del grup</dt><dd>${c.pc}</dd></div><div><dt>Emoji</dt><dd>${c.e}</dd></div><div><dt>Hora preferida</dt><dd>${c.h}</dd></div></dl><p style="font-weight:900;margin:18px 0 0;font-size:19px">${c.x}</p></div>`})),
  {h:`<div class="em pop">❤️‍🔥</div><h1 class="up">Gràcies per un 2026 brutal</h1><p class="p up">Ens veiem al 2027. Nucli dur.</p>`}
 ];
-/* ---- votacions (PeerJS, sense comptes) ---- */
-const NAMES=CARDS.map(c=>c.n),PREFIX="nuclidur26-";
+/* ---- votacions (ntfy.sh: missatges per internet, sense comptes) ---- */
+const NAMES=CARDS.map(c=>c.n),NT=window.NTFY_URL||"https://ntfy.sh";
 const esc=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
-const SALA=(new URLSearchParams(location.search).get("sala")||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+const SALA=(new URLSearchParams(location.search).get("sala")||"").toLowerCase().replace(/[^a-z0-9]/g,"");
 const ONLINE=/^https?:/.test(location.protocol);
-let st={};try{st=JSON.parse(localStorage.getItem("ndw26"))||{}}catch(e){}
-const saveSt=()=>{try{localStorage.setItem("ndw26",JSON.stringify(st))}catch(e){}};
+let st={};try{st=JSON.parse(localStorage.getItem("ndw26b"))||{}}catch(e){}
+const saveSt=()=>{try{localStorage.setItem("ndw26b",JSON.stringify(st))}catch(e){}};
+const topic=(code,dir)=>"nuclidur26-"+code+"-"+dir;
+const pub=(t,o)=>fetch(NT+"/"+t,{method:"POST",body:JSON.stringify(o)}).catch(()=>{});
+const listen=(t,since,fn,onopen,onerr)=>{const es=new EventSource(NT+"/"+t+"/sse"+(since?"?since="+since:""));
+ es.onopen=()=>onopen&&onopen();es.onerror=()=>onerr&&onerr(es);
+ es.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.event==="message")fn(JSON.parse(d.message))}catch(err){}};return es};
+const qText=sl=>sl.q.match(/<h1[^>]*>(.*?)<\/h1>/)[1];
 
 /* ===== MÒBIL ===== */
 if(SALA){
@@ -174,66 +179,63 @@ if(SALA){
  const s=document.getElementById("s"),c=document.getElementById("c");
  s.style.setProperty("--bg","#c6f432");s.style.setProperty("--fg","#111");document.body.style.overflow="auto";s.style.overflow="auto";
  if(!st.uid){st.uid=Math.random().toString(36).slice(2,10);saveSt()}
- let conn=null,peer=null,view=null,sent={};
+ st.sent=st.sent||{};
+ let view=null,es=null;
  const put=h=>{c.innerHTML=`<div class="phone">${h}</div>`};
- function askName(err){put(`<div class="k">Nucli dur Wrapped 2026</div><h2>Qui ets?</h2><div class="vlist">${NAMES.map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join("")}</div>${err?`<p class="p">${esc(err)}</p>`:""}`);
-  c.querySelectorAll("button").forEach(b=>b.onclick=()=>{st.name=b.dataset.n;saveSt();connect()})}
- function connect(){
-  put(`<h2>Connectant…</h2>`);
-  if(!window.Peer)return askName("No s'ha pogut connectar. Tens internet?");
-  if(!peer||peer.destroyed){peer=new Peer();peer.on("error",e=>{if(e.type==="peer-unavailable")askName("No trobo la pantalla del Wrapped. Està oberta?");else setTimeout(connect,2500)})}
-  const go=()=>{conn=peer.connect(PREFIX+SALA,{reliable:true});conn.on("open",()=>conn.send({t:"join",uid:st.uid,name:st.name}));conn.on("data",d=>{view=d;draw()});conn.on("close",()=>{put(`<h2>Reconnectant…</h2>`);setTimeout(connect,2000)})};
-  peer.open?go():peer.once("open",go);
+ const sentH=`<div class="em">🗳️</div><h2>Vot enviat!</h2><p class="p">Mira la tele 👀</p>`;
+ function askName(){put(`<div class="k">Nucli dur Wrapped 2026</div><h2>Qui ets?</h2><div class="vlist">${NAMES.map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join("")}</div>`);
+  c.querySelectorAll("button").forEach(b=>b.onclick=()=>{st.name=b.dataset.n;saveSt();start()})}
+ function start(){
+  pub(topic(SALA,"up"),{t:"join",uid:st.uid,name:st.name});
+  draw();
+  if(!es&&window.EventSource)es=listen(topic(SALA,"tv"),"2h",m=>{view=m;draw()});
  }
- function draw(){const v=view;if(!v)return;
-  if(v.v==="vote"&&!sent[v.k]){put(`<div class="k">${esc(st.name)}, vota!</div><h2>${esc(v.q)}</h2><div class="vlist">${NAMES.map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join("")}</div>`);
-   c.querySelectorAll("button").forEach(b=>b.onclick=()=>{sent[v.k]=1;conn.send({t:"vote",k:v.k,v:b.dataset.n});navigator.vibrate&&navigator.vibrate(40);put(`<div class="em">🗳️</div><h2>Vot enviat!</h2><p class="p">Mira la tele 👀</p>`)})}
-  else if(v.v==="vote")put(`<div class="em">🗳️</div><h2>Vot enviat!</h2><p class="p">Mira la tele 👀</p>`);
-  else put(`<div class="em">📺</div><h2>${esc(v.msg||"Mira la tele!")}</h2>${v.pts!=null?`<p class="p">Encerts: ${v.pts}</p>`:""}`);
+ function draw(){const v=view,key=SALA+":"+(v&&v.ss)+":"+(v&&v.k);
+  if(!v||v.v==="wait"&&!v.started){put(`<div class="em">✅</div><h2>Hola, ${esc(st.name)}!</h2><p class="p">Ja estàs dins. Mira la tele i espera la primera pregunta.</p><p class="p" style="font-size:15px;opacity:.7"><a href="#" id="chg" style="color:inherit">No ets ${esc(st.name)}?</a></p>`);c.querySelector("#chg").onclick=e=>{e.preventDefault();askName()};return}
+  if(v.v==="vote"&&!st.sent[key]){put(`<div class="k">${esc(st.name)}, vota!</div><h2>${esc(v.q)}</h2><div class="vlist">${NAMES.map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join("")}</div>`);
+   c.querySelectorAll("button").forEach(b=>b.onclick=()=>{st.sent[key]=1;saveSt();pub(topic(SALA,"up"),{t:"vote",uid:st.uid,name:st.name,k:v.k,v:b.dataset.n});navigator.vibrate&&navigator.vibrate(40);put(sentH)})}
+  else if(v.v==="vote")put(sentH);
+  else if(v.v==="score")put(`<div class="em">🏆</div><h2>Has encertat ${(v.sc||{})[st.uid]||0} de ${v.tot}</h2><p class="p">Mira la tele!</p>`);
+  else put(`<div class="em">📺</div><h2>${esc(v.msg||"Mira la tele!")}</h2>`);
  }
- st.name?connect():askName();
+ st.name?start():askName();
 }else{
 /* ===== TELE ===== */
-let i=0,stage=0;
-const VOTES={},conns=new Map(),players=new Map();let net=ONLINE&&window.Peer?"wait":"off";
-if(!st.code){st.code=Array.from({length:4},()=>"ABCDEFGHJKMNPQRSTUVWXYZ23456789"[Math.floor(Math.random()*31)]).join("");saveSt()}
+let i=0,stage=0,started=false;const SS=Date.now().toString(36);
+const VOTES={},players=new Map();let net=ONLINE&&window.EventSource?"wait":"off",lastPub="";
+if(!st.code){st.code=Array.from({length:8},()=>"abcdefghjkmnpqrstuvwxyz23456789"[Math.floor(Math.random()*31)]).join("");saveSt()}
 const joinUrl=()=>location.origin+location.pathname+"?sala="+st.code;
 const s=document.getElementById("s"),c=document.getElementById("c"),prog=document.getElementById("prog");
 prog.innerHTML=S.map(()=>"<i></i>").join("");
 const shapes=[...Array(3)].map(()=>{const d=document.createElement("div");d.className="shape";s.prepend(d);return d});
 function count(el){const n=+el.dataset.n,t0=performance.now(),d=1400;(function f(t){const k=Math.min(1,(t-t0)/d),e=1-Math.pow(1-k,3);el.textContent=Math.round(n*e).toLocaleString("ca");if(k<1)requestAnimationFrame(f)})(t0)}
 const score=()=>{const sc={};players.forEach((n,u)=>sc[u]=0);S.forEach((sl,k)=>{if(sl.a&&VOTES[k])for(const [u,v] of Object.entries(VOTES[k]))if(v===sl.a)sc[u]=(sc[u]||0)+1});return sc};
-function phoneView(uid){const sl=S[i];
- if(sl.a&&stage===0)return{v:"vote",k:i,q:sl.q.match(/<h1[^>]*>(.*?)<\/h1>/)[1]};
- if(sl.dyn==="score")return{v:"wait",msg:"Mira qui coneix millor la colla!",pts:score()[uid]||0};
- return{v:"wait",msg:"Mira la tele!"}}
-const sendTo=u=>{const cn=conns.get(u);if(cn&&cn.open)try{cn.send(phoneView(u))}catch(e){}};
-const broadcast=()=>conns.forEach((cn,u)=>sendTo(u));
-function startNet(tries=0){
+function phoneState(){const sl=S[i];if(sl.a)started=true;
+ if(sl.a&&stage===0)return{v:"vote",ss:SS,k:i,q:qText(sl)};
+ if(sl.dyn==="score")return{v:"score",ss:SS,sc:score(),tot:S.filter(x=>x.a).length};
+ return{v:"wait",ss:SS,started,msg:"Mira la tele!"}}
+function publishState(){if(net!=="on")return;const o=phoneState(),j=JSON.stringify(o);if(j!==lastPub){lastPub=j;pub(topic(st.code,"tv"),o)}}
+function startNet(){
  if(net==="off")return;
- const peer=new Peer(PREFIX+st.code);
- peer.on("open",()=>{net="on";if(S[i].dyn==="join")show()});
- peer.on("error",e=>{if(e.type==="unavailable-id"){peer.destroy();if(tries>3){st.code=null;saveSt();location.reload()}else setTimeout(()=>startNet(tries+1),2500)}else if(e.type!=="peer-unavailable"){net="err";if(S[i].dyn==="join")show()}});
- peer.on("disconnected",()=>{try{peer.reconnect()}catch(e){}});
- peer.on("connection",cn=>{cn.on("data",d=>{
-  if(!d||typeof d!=="object")return;
-  if(d.t==="join"&&NAMES.includes(d.name)){const u=String(d.uid).slice(0,12);cn.uid=u;conns.set(u,cn);players.set(u,d.name);sendTo(u);liveUpd()}
-  if(d.t==="vote"&&cn.uid&&d.k===i&&S[i].a&&stage===0&&NAMES.includes(d.v)){(VOTES[i]=VOTES[i]||{})[cn.uid]=d.v;liveUpd()}
- });cn.on("close",()=>{if(cn.uid&&conns.get(cn.uid)===cn){conns.delete(cn.uid);liveUpd()}})});
+ listen(topic(st.code,"up"),"",m=>{
+  if(!m||!NAMES.includes(m.name))return;const u=String(m.uid).slice(0,12);players.set(u,m.name);
+  if(m.t==="vote"&&m.k===i&&S[i].a&&stage===0&&NAMES.includes(m.v))(VOTES[i]=VOTES[i]||{})[u]=m.v;
+  liveUpd();
+ },()=>{if(net!=="on"){net="on";if(S[i].dyn==="join")show();publishState()}},es=>{if(es.readyState===2){net="err";if(S[i].dyn==="join")show()}});
 }
 function liveUpd(){const el=document.getElementById("live");if(!el)return;
  if(S[i].dyn==="join")el.innerHTML=[...players.values()].map(n=>`<span class="pill">${esc(n)}</span>`).join("")||"Esperant…";
- else el.textContent=`Vots: ${Object.keys(VOTES[i]||{}).length} de ${conns.size}`}
+ else el.textContent=`Vots: ${Object.keys(VOTES[i]||{}).length} de ${players.size}`}
 function dynHtml(sl){
  if(sl.dyn==="join"){
-  if(net==="off")return`<div class="k">Abans de començar</div><h1 class="pop">Preparats per votar?</h1><p class="p up">${ONLINE?"No s'ha pogut carregar la connexió. Les preguntes es contestaran en veu alta.":"Per votar amb el mòbil, obre el Wrapped des de la seva adreça d'internet. Ara, les preguntes es contestaran en veu alta."}</p>`;
-  return`<div class="joinw"><div><div class="k">Abans de començar</div><h1 class="pop" style="font-size:clamp(34px,5vw,70px)">Agafeu el mòbil</h1><p class="p up">Escanegeu el codi i trieu qui sou. A les preguntes votareu des del mòbil.</p><div id="live" class="pills"></div></div><div class="qrb"><div id="qr">${net==="on"?"":"Obrint la sala…"}</div>${net==="on"?`<div class="code">${esc(st.code)}</div>`:""}</div></div>`}
+  if(net==="off"||net==="err")return`<div class="k">Abans de començar</div><h1 class="pop">Preparats per votar?</h1><p class="p up">${ONLINE?"No s'ha pogut connectar. Les preguntes es contestaran en veu alta.":"Per votar amb el mòbil, obre el Wrapped des de la seva adreça d'internet. Ara, les preguntes es contestaran en veu alta."}</p>`;
+  return`<div class="joinw"><div><div class="k">Abans de començar</div><h1 class="pop" style="font-size:clamp(34px,5vw,70px)">Agafeu el mòbil</h1><p class="p up">Escanegeu el codi i trieu qui sou. A les preguntes votareu des del mòbil.</p><div id="live" class="pills"></div></div><div class="qrb"><div id="qr">${net==="on"?"":"Obrint la sala…"}</div></div></div>`}
  if(sl.dyn==="score"){const sc=score(),rows=[...players.entries()].map(([u,n])=>[n,sc[u]||0]).sort((a,b)=>b[1]-a[1]);
   if(!rows.length)return`<div class="k">Qui coneix millor la colla?</div><h1 class="pop">Aquest any, ningú ha votat 🤷</h1>`;
-  return`<div class="k">Qui coneix millor la colla?</div>${rank(rows.map(([n,v])=>[n,v]))}${(()=>{const top=rows.filter(r=>r[1]===rows[0][1]).map(r=>esc(r[0])),n=rows[0][1],tot=S.filter(x=>x.a).length,e=n===1?"encert":"encerts";return `<p class="p up">${top.length>1?"Empat entre "+top.join(" i ")+", amb":top[0]+" guanya amb"} ${n} ${e} de ${tot}.</p>`})()}`}
+  return`<div class="k">Qui coneix millor la colla?</div>${rank(rows)}${(()=>{const top=rows.filter(r=>r[1]===rows[0][1]).map(r=>esc(r[0])),n=rows[0][1],tot=S.filter(x=>x.a).length,e=n===1?"encert":"encerts";return `<p class="p up">${top.length>1?"Empat entre "+top.join(" i ")+", amb":top[0]+" guanya amb"} ${n} ${e} de ${tot}.</p>`})()}`}
 }
 function resultsHtml(sl){const t={};Object.values(VOTES[i]||{}).forEach(v=>t[v]=(t[v]||0)+1);const rows=Object.entries(t).sort((a,b)=>b[1]-a[1]);
- return`<div class="k">Què heu votat?</div><h2 class="pop" style="font-size:clamp(26px,3.6vw,48px)">${sl.q.match(/<h1[^>]*>(.*?)<\/h1>/)[1]}</h2>${rank(rows)}<div class="ask up">I la resposta correcta és…</div>`}
+ return`<div class="k">Què heu votat?</div><h2 class="pop" style="font-size:clamp(26px,3.6vw,48px)">${qText(sl)}</h2>${rank(rows)}<div class="ask up">I la resposta correcta és…</div>`}
 const hasVotes=()=>Object.keys(VOTES[i]||{}).length>0;
 function show(){
  const sl=S[i],[bg,fg]=PAL[i%PAL.length];
@@ -251,7 +253,7 @@ function show(){
  document.querySelectorAll("video").forEach(v=>{const p=v.play();if(p)p.catch(()=>{v.muted=true;v.play().catch(()=>{})})});
  requestAnimationFrame(()=>requestAnimationFrame(()=>c.querySelectorAll(".f[data-w]").forEach(f=>f.style.width=f.dataset.w+"%")));
  if(sl.dyn==="join"&&net==="on"){const q=document.getElementById("qr");if(window.QRCode){q.innerHTML="";new QRCode(q,{text:joinUrl(),width:240,height:240,colorDark:"#111",colorLight:"#fff"})}else q.textContent=joinUrl()}
- liveUpd();broadcast();
+ liveUpd();publishState();
 }
 const lastStage=()=>!S[i].q?0:2;
 function next(){if(stage<lastStage()){stage++;if(stage===1&&!hasVotes())stage=2;show();return}if(i<S.length-1){i++;stage=0;show()}}
