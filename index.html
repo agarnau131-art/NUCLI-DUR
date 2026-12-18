@@ -96,6 +96,11 @@ h2{font-size:clamp(28px,4.4vw,60px)}
 .sg td{padding:6px 12px;text-align:center;border-top:1px solid #0002}.sg td:first-child{text-align:left}
 .sg td.ok,.sg td.ko{font-size:1.2em}.sg td.ok{color:#3ccf7a}.sg td.ko{color:#ff5a5a}.sg .nv{opacity:.4}
 #dbg{position:fixed;left:8px;bottom:6px;z-index:9;font:700 10px/1.2 Nunito,sans-serif;opacity:.45;pointer-events:none;color:inherit}
+.r .vwi{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:5px;margin:-4px 0 4px}
+.r .vwi .pill{font-size:clamp(11px,1.2vw,15px);padding:3px 10px}
+.vsum{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 22px;margin-top:22px}
+.vg{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-weight:900}.vg b{margin-right:4px}.vg b::after{content:":"}
+.vg .pill{font-size:clamp(12px,1.3vw,16px);padding:3px 10px}
 .zone{position:fixed;top:0;bottom:0;z-index:4;width:30%}
 #zl{left:0}#zr{right:0;width:70%}
 @media(max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.r{grid-template-columns:30px minmax(60px,100px) minmax(0,1fr) 60px}}
@@ -202,7 +207,7 @@ let st={};try{st=JSON.parse(localStorage.getItem("ndw26b"))||{}}catch(e){}
 const saveSt=()=>{try{localStorage.setItem("ndw26b",JSON.stringify(st))}catch(e){}};
 const topic=(code,dir)=>"nuclidur26/"+code+"/"+dir;
 /* diagnòstic petit a baix de la pantalla */
-const VER="181314";const DBG={versió:VER};function dbg(k,v){DBG[k]=v;let el=document.getElementById("dbg");if(!el){el=document.createElement("div");el.id="dbg";document.body.appendChild(el)}
+const VER="181321";const DBG={versió:VER};function dbg(k,v){DBG[k]=v;let el=document.getElementById("dbg");if(!el){el=document.createElement("div");el.id="dbg";document.body.appendChild(el)}
  el.textContent=Object.entries(DBG).map(([a,b])=>a+": "+b).join(" · ")}
 dbg("versió",VER);
 const hhmm=()=>new Date().toLocaleTimeString("ca",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
@@ -301,6 +306,13 @@ function resRows(){const by={};for(const [u,v] of Object.entries(VOTES[i]||{}))(
  return rows.map(([n,w],k)=>`<div class="vr up" style="animation-delay:${k*.1}s"><div class="vh"><span class="vn">${esc(n)}</span><span class="t"><span class="f" style="width:${w.length/mx*100}%"></span></span><span class="vc">${w.length}</span></div><div class="vw">${w.map((x,j)=>`<span class="pill pop" style="animation-delay:${.3+k*.1+j*.08}s">${esc(x)}</span>`).join("")}</div></div>`).join("")}
 function updResults(){const el=document.getElementById("vres");if(el)el.innerHTML=resRows()}
 function resultsHtml(sl){return`<div class="k">Què heu votat?</div><h2 class="pop" style="font-size:clamp(26px,3.6vw,48px)">${qText(sl)}</h2><div id="vres" class="vres">${resRows()}</div><div class="ask up">I la resposta correcta és…</div>`}
+/* a la pantalla de la resposta: qui ha votat cada opció */
+function addVoters(){const by={};for(const [u,v] of Object.entries(VOTES[i]||{}))(by[v]=by[v]||[]).push(players.get(u)||"?");
+ const chips=(w,d)=>w.map((x,j)=>`<span class="pill pop" style="animation-delay:${d+j*.08}s">${esc(x)}</span>`).join("");
+ const rows=c.querySelectorAll(".r");let used=new Set();
+ rows.forEach((r,k)=>{const n=r.children[1]&&r.children[1].textContent.trim();if(by[n]){used.add(n);r.insertAdjacentHTML("beforeend",`<div class="vwi">${chips(by[n],.6+k*.08)}</div>`)}});
+ const rest=Object.entries(by).filter(([n])=>!used.has(n));
+ if(rest.length)c.insertAdjacentHTML("beforeend",`<div class="vsum up">${rest.map(([n,w])=>`<div class="vg"><b>${esc(n)}</b>${chips(w,.6)}</div>`).join("")}</div>`)}
 const hasVotes=()=>Object.keys(VOTES[i]||{}).length>0;
 function show(){
  const sl=S[i],[bg,fg]=PAL[i%PAL.length];
@@ -315,6 +327,7 @@ function show(){
  shapes.forEach((d,k)=>{const z=k?22+((i*7+k*5)%14):34+((i*11)%16),q=cor[(i+k*2)%4];d.style.width=d.style.height=z+"vmax";d.style.left=q[0]+"%";d.style.top=q[1]+"%";d.style.background=k?fg:PAL[(i+4)%PAL.length][0];d.style.opacity=k?.08:.9;d.style.borderRadius=(i+k)%3?"50%":"30%";d.style.transform=`rotate(${i*23+k*40}deg)`});
  [...prog.children].forEach((b,k)=>b.classList.toggle("on",k<=i));
  c.querySelectorAll(".count").forEach(count);
+ if(sl.a&&stage===2&&hasVotes())addVoters();
  document.querySelectorAll("video").forEach(v=>{const p=v.play();if(p)p.catch(()=>{v.muted=true;v.play().catch(()=>{})})});
  requestAnimationFrame(()=>requestAnimationFrame(()=>c.querySelectorAll(".f[data-w]").forEach(f=>f.style.width=f.dataset.w+"%")));
  if(sl.dyn==="join"&&net==="on"){const q=document.getElementById("qr");if(window.QRCode){q.innerHTML="";new QRCode(q,{text:joinUrl(),width:240,height:240,colorDark:"#111",colorLight:"#fff"})}else q.textContent=joinUrl()}
