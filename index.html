@@ -201,7 +201,10 @@ const topic=(code,dir)=>"nuclidur26-"+code+"-"+dir;
 const DBG={};function dbg(k,v){DBG[k]=v;let el=document.getElementById("dbg");if(!el){el=document.createElement("div");el.id="dbg";document.body.appendChild(el)}
  el.textContent=Object.entries(DBG).map(([a,b])=>a+": "+b).join(" · ")}
 const hhmm=()=>new Date().toLocaleTimeString("ca",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
-const pub=(t,o,retry=1)=>fetch(NT+"/"+t,{method:"POST",body:JSON.stringify(o)}).then(r=>{dbg("enviat",r.status===200?"ok "+hhmm():"error "+r.status);if(!r.ok&&retry)setTimeout(()=>pub(t,o,0),1500)}).catch(e=>{dbg("enviat","error xarxa");if(retry)setTimeout(()=>pub(t,o,0),1500)});
+/* enviar: per GET (/publish?message=…), que és el que el servei deixa fer des d'una pàgina web; si falla, prova per POST */
+const pub=(t,o,tries=0)=>{const m=JSON.stringify(o);
+ const req=tries%2===0?fetch(NT+"/"+t+"/publish?message="+encodeURIComponent(m),{cache:"no-store"}):fetch(NT+"/"+t,{method:"POST",body:m});
+ return req.then(r=>{if(!r.ok)throw "HTTP "+r.status;dbg("enviat","ok "+hhmm())}).catch(e=>{dbg("enviat","error "+(typeof e==="string"?e:"xarxa")+" ("+(tries+1)+")");if(tries<3)setTimeout(()=>pub(t,o,tries+1),1200)})};
 /* escolta en directe (SSE) i, si no arriba res, pregunta cada 5 s (pla B) */
 const seen=new Set();
 const listen=(t,since,fn,onopen,onerr)=>{let es=null,lastId=null,lastAt=Date.now();
