@@ -95,6 +95,7 @@ h2{font-size:clamp(28px,4.4vw,60px)}
 .sg th{font-size:clamp(11px,1.2vw,15px);padding:4px 10px;opacity:.8}
 .sg td{padding:6px 12px;text-align:center;border-top:1px solid #0002}.sg td:first-child{text-align:left}
 .sg td.ok,.sg td.ko{font-size:1.2em}.sg td.ok{color:#3ccf7a}.sg td.ko{color:#ff5a5a}.sg .nv{opacity:.4}
+#dbg{position:fixed;left:8px;bottom:6px;z-index:9;font:700 10px/1.2 Nunito,sans-serif;opacity:.45;pointer-events:none;color:inherit}
 .zone{position:fixed;top:0;bottom:0;z-index:4;width:30%}
 #zl{left:0}#zr{right:0;width:70%}
 @media(max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.r{grid-template-columns:30px minmax(60px,100px) minmax(0,1fr) 60px}}
@@ -196,10 +197,23 @@ const ONLINE=/^https?:/.test(location.protocol);
 let st={};try{st=JSON.parse(localStorage.getItem("ndw26b"))||{}}catch(e){}
 const saveSt=()=>{try{localStorage.setItem("ndw26b",JSON.stringify(st))}catch(e){}};
 const topic=(code,dir)=>"nuclidur26-"+code+"-"+dir;
-const pub=(t,o)=>fetch(NT+"/"+t,{method:"POST",body:JSON.stringify(o)}).catch(()=>{});
-const listen=(t,since,fn,onopen,onerr)=>{const es=new EventSource(NT+"/"+t+"/sse"+(since?"?since="+since:""));
- es.onopen=()=>onopen&&onopen();es.onerror=()=>onerr&&onerr(es);
- es.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.event==="message")fn(JSON.parse(d.message))}catch(err){}};return es};
+/* diagnòstic petit a baix de la pantalla */
+const DBG={};function dbg(k,v){DBG[k]=v;let el=document.getElementById("dbg");if(!el){el=document.createElement("div");el.id="dbg";document.body.appendChild(el)}
+ el.textContent=Object.entries(DBG).map(([a,b])=>a+": "+b).join(" · ")}
+const hhmm=()=>new Date().toLocaleTimeString("ca",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
+const pub=(t,o,retry=1)=>fetch(NT+"/"+t,{method:"POST",body:JSON.stringify(o)}).then(r=>{dbg("enviat",r.status===200?"ok "+hhmm():"error "+r.status);if(!r.ok&&retry)setTimeout(()=>pub(t,o,0),1500)}).catch(e=>{dbg("enviat","error xarxa");if(retry)setTimeout(()=>pub(t,o,0),1500)});
+/* escolta en directe (SSE) i, si no arriba res, pregunta cada 5 s (pla B) */
+const seen=new Set();
+const listen=(t,since,fn,onopen,onerr)=>{let es=null,lastId=null,lastAt=Date.now();
+ const handle=d=>{if(!d||d.event!=="message"||seen.has(d.id))return;seen.add(d.id);lastId=d.id;lastAt=Date.now();dbg("rebut",hhmm());try{fn(JSON.parse(d.message))}catch(err){}};
+ if(window.EventSource){es=new EventSource(NT+"/"+t+"/sse"+(since?"?since="+since:""));
+  es.onopen=()=>{dbg("canal","obert");onopen&&onopen()};es.onerror=()=>{dbg("canal",es.readyState===2?"tancat":"reconnectant");onerr&&onerr(es)};
+  es.onmessage=e=>{try{handle(JSON.parse(e.data))}catch(err){}}}
+ else onopen&&onopen();
+ const poll=()=>fetch(NT+"/"+t+"/json?poll=1&since="+(lastId||since||"1m")).then(r=>{if(!r.ok)throw r.status;return r.text()}).then(x=>{dbg("pla B","ok "+hhmm());x.split("\n").filter(Boolean).forEach(l=>{try{handle(JSON.parse(l))}catch(err){}})}).catch(e=>dbg("pla B","error "+e));
+ if(since)setTimeout(poll,3000);
+ setInterval(()=>{if(!es||es.readyState!==1)poll()},6000);
+ return es||{}};
 const qText=sl=>sl.q.match(/<h1[^>]*>(.*?)<\/h1>/)[1];
 
 /* ===== MÒBIL ===== */
@@ -217,7 +231,7 @@ if(SALA){
  function start(){
   pub(topic(SALA,"up"),{t:"join",uid:st.uid,name:st.name});
   draw();
-  if(!es&&window.EventSource)es=listen(topic(SALA,"tv"),"2h",m=>{view=m;draw()});
+  if(!es)es=listen(topic(SALA,"tv"),"2h",m=>{view=m;draw()});
  }
  function draw(){const v=view,key=SALA+":"+(v&&v.ss)+":"+(v&&v.k);
   if(!v||v.v==="wait"&&!v.started){put(`<div class="em">✅</div><h2>Hola, ${esc(st.name)}!</h2><p class="p">Ja estàs dins. Mira la tele i espera la primera pregunta.</p><p class="p" style="font-size:15px;opacity:.7"><a href="#" id="chg" style="color:inherit">No ets ${esc(st.name)}?</a></p>`);c.querySelector("#chg").onclick=e=>{e.preventDefault();askName()};return}
