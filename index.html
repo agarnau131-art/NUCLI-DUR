@@ -198,8 +198,9 @@ let st={};try{st=JSON.parse(localStorage.getItem("ndw26b"))||{}}catch(e){}
 const saveSt=()=>{try{localStorage.setItem("ndw26b",JSON.stringify(st))}catch(e){}};
 const topic=(code,dir)=>"nuclidur26-"+code+"-"+dir;
 /* diagnòstic petit a baix de la pantalla */
-const DBG={};function dbg(k,v){DBG[k]=v;let el=document.getElementById("dbg");if(!el){el=document.createElement("div");el.id="dbg";document.body.appendChild(el)}
+const VER="181308";const DBG={versió:VER};function dbg(k,v){DBG[k]=v;let el=document.getElementById("dbg");if(!el){el=document.createElement("div");el.id="dbg";document.body.appendChild(el)}
  el.textContent=Object.entries(DBG).map(([a,b])=>a+": "+b).join(" · ")}
+dbg("versió",VER);
 const hhmm=()=>new Date().toLocaleTimeString("ca",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
 /* enviar: per GET (/publish?message=…), que és el que el servei deixa fer des d'una pàgina web; si falla, prova per POST */
 const pub=(t,o,tries=0)=>{const m=JSON.stringify(o);
@@ -250,7 +251,7 @@ if(SALA){
 let i=0,stage=0,started=false;const SS=Date.now().toString(36);
 const VOTES={},players=new Map();let net=ONLINE&&window.EventSource?"wait":"off",lastPub="";
 if(!st.code){st.code=Array.from({length:8},()=>"abcdefghjkmnpqrstuvwxyz23456789"[Math.floor(Math.random()*31)]).join("");saveSt()}
-const joinUrl=()=>location.origin+location.pathname+"?sala="+st.code;
+const joinUrl=()=>location.origin+location.pathname+"?sala="+st.code+"&v="+VER;
 const s=document.getElementById("s"),c=document.getElementById("c"),prog=document.getElementById("prog");
 prog.innerHTML=S.map(()=>"<i></i>").join("");
 const shapes=[...Array(3)].map(()=>{const d=document.createElement("div");d.className="shape";s.prepend(d);return d});
