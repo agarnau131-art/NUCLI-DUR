@@ -107,6 +107,8 @@ h2{font-size:clamp(28px,4.4vw,60px)}
 <div id="hint">Toca o prem → per avançar</div>
 <div class="zone" id="zl" aria-label="Anterior"></div><div class="zone" id="zr" aria-label="Següent"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.18.0/dist/mqtt.min.js"></script>
+<script>window.mqtt||document.write('<script src="https://cdn.jsdelivr.net/npm/mqtt@5.18.0/dist/mqtt.min.js"><\/script>')</script>
 <script>
 {
 /* Dades calculades de l'export del xat "Nucli dur" (1 gen – 15 des 2026) */
@@ -189,35 +191,33 @@ const S=[
  {h:`<div class="em pop">😂</div><h1 class="pop" style="font-size:clamp(56px,10vw,150px)">És broma!</h1><p class="p up">…o no? 👀</p>`},
  {h:`<div class="em pop">❤️‍🔥</div><h1 class="up">Gràcies per un 2026 brutal</h1><p class="p up">Ens veiem al 2027. Nucli dur.</p>`}
 ];
-/* ---- votacions (ntfy.sh: missatges per internet, sense comptes) ---- */
-const NAMES=CARDS.map(c=>c.n),NT=window.NTFY_URL||"https://ntfy.sh";
+/* ---- votacions: servidor públic MQTT (gratuït, sense comptes), amb 3 servidors de reserva ---- */
+const NAMES=CARDS.map(c=>c.n);
+const BROKERS=window.MQTT_BROKERS||["wss://broker.emqx.io:8084/mqtt","wss://broker.hivemq.com:8884/mqtt","wss://test.mosquitto.org:8081/mqtt"];
 const esc=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
-const SALA=(new URLSearchParams(location.search).get("sala")||"").toLowerCase().replace(/[^a-z0-9]/g,"");
-const ONLINE=/^https?:/.test(location.protocol);
+const QS=new URLSearchParams(location.search);
+const SALA=(QS.get("sala")||"").toLowerCase().replace(/[^a-z0-9]/g,"");
+const ONLINE=/^https?:/.test(location.protocol)||!!window.MQTT_BROKERS;
 let st={};try{st=JSON.parse(localStorage.getItem("ndw26b"))||{}}catch(e){}
 const saveSt=()=>{try{localStorage.setItem("ndw26b",JSON.stringify(st))}catch(e){}};
-const topic=(code,dir)=>"nuclidur26-"+code+"-"+dir;
+const topic=(code,dir)=>"nuclidur26/"+code+"/"+dir;
 /* diagnòstic petit a baix de la pantalla */
-const VER="181308";const DBG={versió:VER};function dbg(k,v){DBG[k]=v;let el=document.getElementById("dbg");if(!el){el=document.createElement("div");el.id="dbg";document.body.appendChild(el)}
+const VER="181314";const DBG={versió:VER};function dbg(k,v){DBG[k]=v;let el=document.getElementById("dbg");if(!el){el=document.createElement("div");el.id="dbg";document.body.appendChild(el)}
  el.textContent=Object.entries(DBG).map(([a,b])=>a+": "+b).join(" · ")}
 dbg("versió",VER);
 const hhmm=()=>new Date().toLocaleTimeString("ca",{hour:"2-digit",minute:"2-digit",second:"2-digit"});
-/* enviar: per GET (/publish?message=…), que és el que el servei deixa fer des d'una pàgina web; si falla, prova per POST */
-const pub=(t,o,tries=0)=>{const m=JSON.stringify(o);
- const req=tries%2===0?fetch(NT+"/"+t+"/publish?message="+encodeURIComponent(m),{cache:"no-store"}):fetch(NT+"/"+t,{method:"POST",body:m});
- return req.then(r=>{if(!r.ok)throw "HTTP "+r.status;dbg("enviat","ok "+hhmm())}).catch(e=>{dbg("enviat","error "+(typeof e==="string"?e:"xarxa")+" ("+(tries+1)+")");if(tries<3)setTimeout(()=>pub(t,o,tries+1),1200)})};
-/* escolta en directe (SSE) i, si no arriba res, pregunta cada 5 s (pla B) */
-const seen=new Set();
-const listen=(t,since,fn,onopen,onerr)=>{let es=null,lastId=null,lastAt=Date.now();
- const handle=d=>{if(!d||d.event!=="message"||seen.has(d.id))return;seen.add(d.id);lastId=d.id;lastAt=Date.now();dbg("rebut",hhmm());try{fn(JSON.parse(d.message))}catch(err){}};
- if(window.EventSource){es=new EventSource(NT+"/"+t+"/sse"+(since?"?since="+since:""));
-  es.onopen=()=>{dbg("canal","obert");onopen&&onopen()};es.onerror=()=>{dbg("canal",es.readyState===2?"tancat":"reconnectant");onerr&&onerr(es)};
-  es.onmessage=e=>{try{handle(JSON.parse(e.data))}catch(err){}}}
- else onopen&&onopen();
- const poll=()=>fetch(NT+"/"+t+"/json?poll=1&since="+(lastId||since||"1m")).then(r=>{if(!r.ok)throw r.status;return r.text()}).then(x=>{dbg("pla B","ok "+hhmm());x.split("\n").filter(Boolean).forEach(l=>{try{handle(JSON.parse(l))}catch(err){}})}).catch(e=>dbg("pla B","error "+e));
- if(since)setTimeout(poll,3000);
- setInterval(()=>{if(!es||es.readyState!==1)poll()},6000);
- return es||{}};
+let cli=null;const subs={},queue=[];
+function connectBroker(idx,onUp){
+ if(!window.mqtt){dbg("canal","sense llibreria");return null}
+ dbg("servidor",idx+1);
+ const c=mqtt.connect(BROKERS[idx],{clientId:"nd"+Math.random().toString(36).slice(2,10),keepalive:30,reconnectPeriod:2000,connectTimeout:8000,clean:true});
+ cli=c;
+ c.on("connect",()=>{dbg("canal","connectat");Object.keys(subs).forEach(t=>c.subscribe(t,{qos:1}));queue.splice(0).forEach(([t,m,r])=>c.publish(t,m,{qos:1,retain:r},e=>dbg("enviat",e?"error":"ok "+hhmm())));onUp&&onUp()});
+ c.on("reconnect",()=>dbg("canal","reconnectant"));c.on("offline",()=>dbg("canal","sense connexió"));c.on("error",()=>dbg("canal","error"));
+ c.on("message",(t,b)=>{dbg("rebut",hhmm());try{subs[t]&&subs[t](JSON.parse(b.toString()))}catch(e){}});
+ return c}
+const sub=(t,fn)=>{subs[t]=fn;if(cli&&cli.connected)cli.subscribe(t,{qos:1})};
+const pub=(t,o,retain=false)=>{const m=JSON.stringify(o);if(cli&&cli.connected)cli.publish(t,m,{qos:1,retain},e=>dbg("enviat",e?"error":"ok "+hhmm()));else{queue.push([t,m,retain]);dbg("enviat","en cua")}};
 const qText=sl=>sl.q.match(/<h1[^>]*>(.*?)<\/h1>/)[1];
 
 /* ===== MÒBIL ===== */
@@ -233,9 +233,10 @@ if(SALA){
  function askName(){put(`<div class="k">Nucli dur Wrapped 2026</div><h2>Qui ets?</h2><div class="vlist">${NAMES.map(n=>`<button data-n="${esc(n)}">${esc(n)}</button>`).join("")}</div>`);
   c.querySelectorAll("button").forEach(b=>b.onclick=()=>{st.name=b.dataset.n;saveSt();start()})}
  function start(){
-  pub(topic(SALA,"up"),{t:"join",uid:st.uid,name:st.name});
   draw();
-  if(!es)es=listen(topic(SALA,"tv"),"2h",m=>{view=m;draw()});
+  if(!es){sub(topic(SALA,"tv"),m=>{view=m;draw()});
+   es=connectBroker(Math.min(BROKERS.length-1,+(QS.get("b")||0)),()=>pub(topic(SALA,"up"),{t:"join",uid:st.uid,name:st.name}))}
+  else pub(topic(SALA,"up"),{t:"join",uid:st.uid,name:st.name});
  }
  function draw(){const v=view,key=SALA+":"+(v&&v.ss)+":"+(v&&v.k);
   if(!v||v.v==="wait"&&!v.started){put(`<div class="em">✅</div><h2>Hola, ${esc(st.name)}!</h2><p class="p">Ja estàs dins. Mira la tele i espera la primera pregunta.</p><p class="p" style="font-size:15px;opacity:.7"><a href="#" id="chg" style="color:inherit">No ets ${esc(st.name)}?</a></p>`);c.querySelector("#chg").onclick=e=>{e.preventDefault();askName()};return}
@@ -249,9 +250,9 @@ if(SALA){
 }else{
 /* ===== TELE ===== */
 let i=0,stage=0,started=false;const SS=Date.now().toString(36);
-const VOTES={},players=new Map();let net=ONLINE&&window.EventSource?"wait":"off",lastPub="";
+const VOTES={},players=new Map();let net=ONLINE&&window.mqtt?"wait":"off",lastPub="",bIdx=0;
 if(!st.code){st.code=Array.from({length:8},()=>"abcdefghjkmnpqrstuvwxyz23456789"[Math.floor(Math.random()*31)]).join("");saveSt()}
-const joinUrl=()=>location.origin+location.pathname+"?sala="+st.code+"&v="+VER;
+const joinUrl=()=>location.origin+location.pathname+"?sala="+st.code+"&b="+bIdx+"&v="+VER;
 const s=document.getElementById("s"),c=document.getElementById("c"),prog=document.getElementById("prog");
 prog.innerHTML=S.map(()=>"<i></i>").join("");
 const shapes=[...Array(3)].map(()=>{const d=document.createElement("div");d.className="shape";s.prepend(d);return d});
@@ -261,14 +262,18 @@ function phoneState(){const sl=S[i];if(sl.a)started=true;
  if(sl.a&&stage===0)return{v:"vote",ss:SS,k:i,q:qText(sl)};
  if(sl.dyn==="score")return{v:"score",ss:SS,sc:score(),tot:S.filter(x=>x.a).length};
  return{v:"wait",ss:SS,started,msg:"Mira la tele!"}}
-function publishState(){if(net!=="on")return;const o=phoneState(),j=JSON.stringify(o);if(j!==lastPub){lastPub=j;pub(topic(st.code,"tv"),o)}}
+function publishState(){if(net!=="on")return;const o=phoneState(),j=JSON.stringify(o);if(j!==lastPub){lastPub=j;pub(topic(st.code,"tv"),o,true)}}
 function startNet(){
  if(net==="off")return;
- listen(topic(st.code,"up"),"",m=>{
+ sub(topic(st.code,"up"),m=>{
   if(!m||!NAMES.includes(m.name))return;const u=String(m.uid).slice(0,12);players.set(u,m.name);
   if(m.t==="vote"&&m.k===i&&S[i].a&&stage<2&&NAMES.includes(m.v)){(VOTES[i]=VOTES[i]||{})[u]=m.v;if(stage===1)updResults();liveUpd();autoNext()}
   liveUpd();
- },()=>{if(net!=="on"){net="on";if(S[i].dyn==="join")show();publishState()}},es=>{if(es.readyState===2){net="err";if(S[i].dyn==="join")show()}});
+ });
+ const tryB=idx=>{if(idx>=BROKERS.length){net="err";if(S[i].dyn==="join")show();return}
+  bIdx=idx;let ok=false;const c=connectBroker(idx,()=>{if(!ok){ok=true;net="on";if(S[i].dyn==="join")show()}lastPub="";publishState()});
+  setTimeout(()=>{if(!ok){try{c.end(true)}catch(e){}tryB(idx+1)}},7000)};
+ tryB(0);
 }
 /* L'Arnau presenta: no cal que voti. Quan han votat tots els altres connectats, passa sol */
 const HOST="Arnau",voters=()=>[...players.entries()].filter(([u,n])=>n!==HOST).map(([u])=>u);
