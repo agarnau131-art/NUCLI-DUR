@@ -84,6 +84,17 @@ h2{font-size:clamp(28px,4.4vw,60px)}
 .load i{display:block;height:100%;width:0;background:#c6f432;border-radius:99px}
 .glitch{animation:gl .12s steps(2) infinite}
 @keyframes gl{0%{transform:translate(3px,-2px);filter:hue-rotate(90deg)}100%{transform:translate(-3px,2px)}}
+.vres{display:grid;gap:12px;margin-top:20px;text-align:left}
+.vh{display:grid;grid-template-columns:minmax(80px,170px) minmax(0,1fr) 50px;gap:12px;align-items:center;font-weight:900;font-size:clamp(17px,2vw,24px)}
+.vh .t{display:block;height:clamp(20px,2.6vw,30px);border-radius:8px;background:#0001}.vh .f{display:block;height:100%;border-radius:8px;background:currentColor;transition:width .6s}
+.vh .vc{text-align:right;font-family:Unbounded}
+.vw{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0 calc(min(170px,20%) + 12px)}
+.vw .pill,.pills .pill{font-size:clamp(13px,1.4vw,17px)}
+.pill.off{opacity:.35}
+.sg{border-collapse:collapse;margin:20px auto 0;font-weight:900;font-size:clamp(14px,1.7vw,21px)}
+.sg th{font-size:clamp(11px,1.2vw,15px);padding:4px 10px;opacity:.8}
+.sg td{padding:6px 12px;text-align:center;border-top:1px solid #0002}.sg td:first-child{text-align:left}
+.sg td.ok,.sg td.ko{font-size:1.2em}.sg td.ok{color:#3ccf7a}.sg td.ko{color:#ff5a5a}.sg .nv{opacity:.4}
 .zone{position:fixed;top:0;bottom:0;z-index:4;width:30%}
 #zl{left:0}#zr{right:0;width:70%}
 @media(max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.r{grid-template-columns:30px minmax(60px,100px) minmax(0,1fr) 60px}}
@@ -237,7 +248,7 @@ function startNet(){
  if(net==="off")return;
  listen(topic(st.code,"up"),"",m=>{
   if(!m||!NAMES.includes(m.name))return;const u=String(m.uid).slice(0,12);players.set(u,m.name);
-  if(m.t==="vote"&&m.k===i&&S[i].a&&stage===0&&NAMES.includes(m.v)){(VOTES[i]=VOTES[i]||{})[u]=m.v;liveUpd();autoNext()}
+  if(m.t==="vote"&&m.k===i&&S[i].a&&stage<2&&NAMES.includes(m.v)){(VOTES[i]=VOTES[i]||{})[u]=m.v;if(stage===1)updResults();liveUpd();autoNext()}
   liveUpd();
  },()=>{if(net!=="on"){net="on";if(S[i].dyn==="join")show();publishState()}},es=>{if(es.readyState===2){net="err";if(S[i].dyn==="join")show()}});
 }
@@ -248,7 +259,8 @@ function autoNext(){const v=voters(),done=VOTES[i]||{};if(!v.length||!v.every(u=
  clearTimeout(autoT);const k=i;autoT=setTimeout(()=>{if(i===k&&stage===0)next()},1500)}
 function liveUpd(){const el=document.getElementById("live");if(!el)return;
  if(S[i].dyn==="join")el.innerHTML=[...players.values()].map(n=>`<span class="pill">${esc(n)}</span>`).join("")||"Esperant…";
- else{const v=voters(),d=VOTES[i]||{};el.textContent=`Vots: ${v.filter(u=>u in d).length} de ${v.length}`}}
+ else{const v=voters(),d=VOTES[i]||{};el.textContent=`Vots: ${v.filter(u=>u in d).length} de ${v.length}`;
+  const w=document.getElementById("who");if(w)w.innerHTML=[...players.entries()].filter(([u,n])=>n!==HOST||u in d).map(([u,n])=>`<span class="pill ${u in d?"":"off"}">${u in d?"✓ ":""}${esc(n)}</span>`).join("")}}
 function dynHtml(sl){
  if(sl.dyn==="load")return`<div class="k">Un moment…</div><h1 class="pop" id="ldt" style="font-size:clamp(34px,5vw,70px)">Actualitzant dades</h1><div class="load"><i id="ldb"></i></div><p class="p" id="ldp">0 %</p>`;
  if(sl.dyn==="join"){
@@ -256,16 +268,22 @@ function dynHtml(sl){
   return`<div class="joinw"><div><div class="k">Abans de començar</div><h1 class="pop" style="font-size:clamp(34px,5vw,70px)">Agafeu el mòbil</h1><p class="p up">Escanegeu el codi i trieu qui sou. A les preguntes votareu des del mòbil.</p><div id="live" class="pills"></div></div><div class="qrb"><div id="qr">${net==="on"?"":"Obrint la sala…"}</div></div></div>`}
  if(sl.dyn==="score"){const sc=score(),rows=[...players.entries()].map(([u,n])=>[n,sc[u]||0]).sort((a,b)=>b[1]-a[1]);
   if(!rows.length)return`<div class="k">Qui coneix millor la colla?</div><h1 class="pop">Aquest any, ningú ha votat 🤷</h1>`;
-  return`<div class="k">Qui coneix millor la colla?</div>${rank(rows)}${(()=>{const top=rows.filter(r=>r[1]===rows[0][1]).map(r=>esc(r[0])),n=rows[0][1],tot=S.filter(x=>x.a).length,e=n===1?"encert":"encerts";return `<p class="p up">${top.length>1?"Empat entre "+top.join(" i ")+", amb":top[0]+" guanya amb"} ${n} ${e} de ${tot}.</p>`})()}`}
+  const Q=S.map((x,k)=>[x,k]).filter(([x])=>x.a),uids=[...players.entries()].sort((a,b)=>(sc[b[0]]||0)-(sc[a[0]]||0));
+  const lab=["Xerraire","Àudios","Fotos","Fantasma"];
+  const grid=`<table class="sg"><thead><tr><th></th>${Q.map(([x],q)=>`<th>${lab[q]||"P"+(q+1)}</th>`).join("")}<th>Total</th></tr></thead><tbody>${uids.map(([u,n])=>`<tr><td>${esc(n)}</td>${Q.map(([x,k])=>{const v=(VOTES[k]||{})[u];return`<td class="${!v?"nv":v===x.a?"ok":"ko"}">${!v?"–":v===x.a?"✓":"✗"}</td>`}).join("")}<td><b>${sc[u]||0}</b></td></tr>`).join("")}</tbody></table>`;
+  return`<div class="k">Qui coneix millor la colla?</div>${grid}${(()=>{const top=rows.filter(r=>r[1]===rows[0][1]).map(r=>esc(r[0])),n=rows[0][1],tot=S.filter(x=>x.a).length,e=n===1?"encert":"encerts";return `<p class="p up">${top.length>1?"Empat entre "+top.join(" i ")+", amb":top[0]+" guanya amb"} ${n} ${e} de ${tot}.</p>`})()}`}
 }
-function resultsHtml(sl){const t={};Object.values(VOTES[i]||{}).forEach(v=>t[v]=(t[v]||0)+1);const rows=Object.entries(t).sort((a,b)=>b[1]-a[1]);
- return`<div class="k">Què heu votat?</div><h2 class="pop" style="font-size:clamp(26px,3.6vw,48px)">${qText(sl)}</h2>${rank(rows)}<div class="ask up">I la resposta correcta és…</div>`}
+function resRows(){const by={};for(const [u,v] of Object.entries(VOTES[i]||{}))(by[v]=by[v]||[]).push(players.get(u)||"?");
+ const rows=Object.entries(by).sort((a,b)=>b[1].length-a[1].length),mx=Math.max(1,...rows.map(r=>r[1].length));
+ return rows.map(([n,w],k)=>`<div class="vr up" style="animation-delay:${k*.1}s"><div class="vh"><span class="vn">${esc(n)}</span><span class="t"><span class="f" style="width:${w.length/mx*100}%"></span></span><span class="vc">${w.length}</span></div><div class="vw">${w.map((x,j)=>`<span class="pill pop" style="animation-delay:${.3+k*.1+j*.08}s">${esc(x)}</span>`).join("")}</div></div>`).join("")}
+function updResults(){const el=document.getElementById("vres");if(el)el.innerHTML=resRows()}
+function resultsHtml(sl){return`<div class="k">Què heu votat?</div><h2 class="pop" style="font-size:clamp(26px,3.6vw,48px)">${qText(sl)}</h2><div id="vres" class="vres">${resRows()}</div><div class="ask up">I la resposta correcta és…</div>`}
 const hasVotes=()=>Object.keys(VOTES[i]||{}).length>0;
 function show(){
  const sl=S[i],[bg,fg]=PAL[i%PAL.length];
  let html;
  if(sl.dyn)html=dynHtml(sl);
- else if(sl.q&&stage===0)html=sl.q+(sl.a&&net==="on"?`<div class="ask up" id="live">Vots: 0</div>`:`<div class="ask up">Digueu-ho en veu alta…</div>`);
+ else if(sl.q&&stage===0)html=sl.q+(sl.a&&net==="on"?`<div class="ask up" id="live">Vots: 0</div><div class="pills" id="who" style="justify-content:center"></div>`:`<div class="ask up">Digueu-ho en veu alta…</div>`);
  else if(sl.q&&stage===1)html=resultsHtml(sl);
  else html=sl.h;
  s.style.setProperty("--bg",bg);s.style.setProperty("--fg",fg);const isM=html.includes('class="mom"');document.body.style.color=isM?"#fff":fg;document.getElementById("hint").style.display=isM?"none":"";
